@@ -1,4 +1,3 @@
-// Endpoints.ts
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export let BASE_URL = "";
@@ -8,7 +7,6 @@ export const setBaseUrl = (url: string) => {
   BASE_URL = trimmed;
 };
 
-/** Get current base URL (empty string if not set) */
 export const getBaseUrl = (): string => BASE_URL;
 
 export const loadBaseUrlFromStorage = async () => {
@@ -17,8 +15,7 @@ export const loadBaseUrlFromStorage = async () => {
     if (stored) {
       setBaseUrl(stored);
     }
-  } catch {
-  }
+  } catch {}
 };
 
 export const API_ENDPOINTS = {
@@ -65,7 +62,7 @@ export const API_ENDPOINTS = {
     VERIFY_SO(so: string) {
       return `${BASE_URL}/sales-crud/verify-so/${so}`;
     },
-     get MANUAL_FG_LOCATION() {
+    get MANUAL_FG_LOCATION() {
       return `${BASE_URL}/manual-fg-location`;
     },
   },
@@ -96,11 +93,10 @@ export const API_ENDPOINTS = {
       return `${BASE_URL}/vehicle-entry/${id}/attachments`;
     },
     CHECK_DUPLICATE(vehicleNumber: string) {
-    return `${BASE_URL}/vehicle-entry/check-duplicate?vehicleNumber=${encodeURIComponent(vehicleNumber)}`;
+      return `${BASE_URL}/vehicle-entry/check-duplicate?vehicleNumber=${encodeURIComponent(vehicleNumber)}`;
     },
   },
 
-  // 🔹 NEW: Dispatch-related endpoints used by Usematerial_dispatch.tsx
   DISPATCH: {
     get HEADER() {
       return `${BASE_URL}/dispatch/mobile/header`;
@@ -117,6 +113,9 @@ export const API_ENDPOINTS = {
     SO_DELETE(soId: number | string) {
       return `${BASE_URL}/dispatch/so/${soId}`;
     },
+    DELETE(dispatchId: string | number) {
+      return `${BASE_URL}/dispatch/${dispatchId}`;
+    },
     UPDATE(dispatchId: string | number) {
       return `${BASE_URL}/dispatch/mobile/${dispatchId}`;
     },
@@ -128,7 +127,6 @@ export const API_ENDPOINTS = {
     },
   },
 
-  // 🔹 NEW: App versioning and update endpoints
   APP: {
     get LATEST_VERSION() {
       return `${BASE_URL}/app-update/app-b/latest-version`;
@@ -145,9 +143,9 @@ export const API_ENDPOINTS = {
       },
     },
   },
-  COMMON:{   
-      VERIFY_SO_OBD(so: string) {
+  COMMON: {
+    VERIFY_SO_OBD(so: string) {
       return `${BASE_URL}/sales-crud/verify-so/${so}`;
-    }, 
-  }
+    },
+  },
 };

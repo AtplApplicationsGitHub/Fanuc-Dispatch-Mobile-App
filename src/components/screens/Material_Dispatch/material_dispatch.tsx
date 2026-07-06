@@ -30,6 +30,8 @@ import {
 import {
   createDispatchHeader,
   linkSalesOrder,
+  deleteSalesOrderLink,
+  deleteDispatchHeader,
   getAttachments,
   searchSalesOrder,
   fetchPendingVehicleEntries,
@@ -99,7 +101,9 @@ const MaterialDispatchScreen: React.FC = () => {
   const [dispatchId, setDispatchId] = useState<string | null>(null);
 
   // Vehicle Entry dropdown state
-  const [pendingVehicleEntries, setPendingVehicleEntries] = useState<PendingVehicleEntry[]>([]);
+  const [pendingVehicleEntries, setPendingVehicleEntries] = useState<
+    PendingVehicleEntry[]
+  >([]);
   const [loadingVehicleEntries, setLoadingVehicleEntries] = useState(false);
   const [showVehicleDropdown, setShowVehicleDropdown] = useState(false);
   const [vehicleWidth, setVehicleWidth] = useState(0);
@@ -122,7 +126,11 @@ const MaterialDispatchScreen: React.FC = () => {
   const [searchingSo, setSearchingSo] = useState(false);
   const getApiErrorMessage = useCallback((err?: string) => {
     const msg = (err || "").toLowerCase();
-    if (msg.includes("unauthorized") || msg.includes("401") || msg.includes("jwt")) {
+    if (
+      msg.includes("unauthorized") ||
+      msg.includes("401") ||
+      msg.includes("jwt")
+    ) {
       return "Session expired or invalid token. Please logout and login again.";
     }
     return err || "Request failed. Please try again.";
@@ -169,14 +177,14 @@ const MaterialDispatchScreen: React.FC = () => {
     try {
       const sResult = await AsyncStorage.getItem("soundEnabled");
       if (sResult !== null && sResult !== "true") return;
-      
+
       isErrorPlaying.current = true;
       await Audio.setAudioModeAsync({ playsInSilentModeIOS: true });
       const { sound } = await Audio.Sound.createAsync(
-        require("../../assets/sounds/error.mp3")
+        require("../../assets/sounds/error.mp3"),
       );
       await sound.playAsync();
-      
+
       // Lock for 1.5s to prevent "machine gun" sound effect
       setTimeout(async () => {
         try {
@@ -211,7 +219,7 @@ const MaterialDispatchScreen: React.FC = () => {
   // Filter and sort transporters: ensure matches starting with query appear at the top
   const sortedTransporters = useMemo(() => {
     if (!transporters || transporters.length === 0) return [];
-    
+
     const query = form.transporter.trim().toLowerCase();
     if (!query) return transporters;
 
@@ -223,7 +231,7 @@ const MaterialDispatchScreen: React.FC = () => {
 
       if (startsWithA && !startsWithB) return -1;
       if (!startsWithA && startsWithB) return 1;
-      return 0; 
+      return 0;
     });
   }, [transporters, form.transporter]);
 
@@ -232,7 +240,7 @@ const MaterialDispatchScreen: React.FC = () => {
     const query = form.vehicleNo.trim().toUpperCase();
     if (!query) return pendingVehicleEntries;
     return pendingVehicleEntries.filter((e) =>
-      e.vehicleNumber.toUpperCase().includes(query)
+      e.vehicleNumber.toUpperCase().includes(query),
     );
   }, [pendingVehicleEntries, form.vehicleNo]);
 
@@ -316,6 +324,52 @@ const MaterialDispatchScreen: React.FC = () => {
     }
   };
 
+  const [deletingDispatch, setDeletingDispatch] = useState(false);
+
+  const [showDeleteDispatchModal, setShowDeleteDispatchModal] = useState(false);
+  const [showDeleteSOModal, setShowDeleteSOModal] = useState(false);
+  const [linkIdPendingDelete, setLinkIdPendingDelete] = useState<number | null>(
+    null,
+  );
+
+  const handleDeleteDispatch = async () => {
+    if (!dispatchId || deletingDispatch) return;
+    setDeletingDispatch(true);
+    try {
+      const result = await deleteDispatchHeader(dispatchId);
+      if (result.ok) {
+        showToast("Dispatch deleted successfully", "success");
+        await clearDispatchData();
+        handleClear();
+      } else {
+        showToast(
+          getApiErrorMessage(result.error) || "Failed to delete dispatch",
+          "error",
+        );
+      }
+    } catch {
+      showToast("Network error. Please try again.", "error");
+    } finally {
+      setDeletingDispatch(false);
+    }
+  };
+
+  const handleDeleteSOItem = async (linkId: number) => {
+    try {
+      const result = await deleteSalesOrderLink(linkId);
+      if (result.ok) {
+        setItems((prev) => prev.filter((it) => it.linkId !== linkId));
+      } else {
+        showToast(
+          getApiErrorMessage(result.error) || "Failed to delete SO",
+          "error",
+        );
+      }
+    } catch {
+      showToast("Network error. Please try again.", "error");
+    }
+  };
+
   /* ------------------- FILE PICKER MODAL TRIGGER ------------------- */
   const openFilePicker = () => {
     if (!dispatchId) {
@@ -362,7 +416,12 @@ const MaterialDispatchScreen: React.FC = () => {
     focusSOInput();
   };
 
-  async function coreAddSO(raw: string, isScan = false, selectedObd?: string, salesOrderId?: number) {
+  async function coreAddSO(
+    raw: string,
+    isScan = false,
+    selectedObd?: string,
+    salesOrderId?: number,
+  ) {
     const so = normalizeSO(raw);
     if (!so || !dispatchId) {
       if (!isScan) clearAndFocusSO();
@@ -381,52 +440,59 @@ const MaterialDispatchScreen: React.FC = () => {
 
     // 1. If no OBD selected yet, search first
     if (!outboundDelivery) {
-        setSearchingSo(true);
-        try {
-            const searchRes = await searchSalesOrder(so);
-            setSearchingSo(false);
-            
-            if (!searchRes.ok) {
-                showToast(getApiErrorMessage(searchRes.error) || "SO not found", "error");
-                if (!isScan) clearAndFocusSO();
-                else {
-                    playErrorSound();
-                    triggerVibration(400);
-                }
-                return;
-            }
+      setSearchingSo(true);
+      try {
+        const searchRes = await searchSalesOrder(so);
+        setSearchingSo(false);
 
-            const results = searchRes.data;
-            if (results.length === 0) {
-                showToast("No OBD found for this SO", "error");
-                if (!isScan) clearAndFocusSO();
-                else {
-                    playErrorSound();
-                    triggerVibration(400);
-                }
-                return;
-            }
-
-            if (results.length === 1) {
-                outboundDelivery = results[0].outboundDelivery;
-                finalSalesOrderId = results[0].id;
-            } else {
-                // Multiple results - show modal
-                setObdResults(results);
-                setCurrentSearchSo(so);
-                setShowObdModal(true);
-                if (isScan) setScanVisible(false);
-                return; // Wait for selection
-            }
-        } catch (e) {
-            setSearchingSo(false);
-            showToast("Search failed", "error");
-            return;
+        if (!searchRes.ok) {
+          showToast(
+            getApiErrorMessage(searchRes.error) || "SO not found",
+            "error",
+          );
+          if (!isScan) clearAndFocusSO();
+          else {
+            playErrorSound();
+            triggerVibration(400);
+          }
+          return;
         }
+
+        const results = searchRes.data;
+        if (results.length === 0) {
+          showToast("No OBD found for this SO", "error");
+          if (!isScan) clearAndFocusSO();
+          else {
+            playErrorSound();
+            triggerVibration(400);
+          }
+          return;
+        }
+
+        if (results.length === 1) {
+          outboundDelivery = results[0].outboundDelivery;
+          finalSalesOrderId = results[0].id;
+        } else {
+          // Multiple results - show modal
+          setObdResults(results);
+          setCurrentSearchSo(so);
+          setShowObdModal(true);
+          if (isScan) setScanVisible(false);
+          return; // Wait for selection
+        }
+      } catch (e) {
+        setSearchingSo(false);
+        showToast("Search failed", "error");
+        return;
+      }
     }
 
     // Check duplicates locally (SO + OBD combo)
-    if (items.some((x) => x.soId === so && x.outboundDelivery === outboundDelivery)) {
+    if (
+      items.some(
+        (x) => x.soId === so && x.outboundDelivery === outboundDelivery,
+      )
+    ) {
       if (!isScan) {
         setErrorMessage(`SO ${so} with OBD ${outboundDelivery} already added.`);
         setShowError(true);
@@ -438,10 +504,10 @@ const MaterialDispatchScreen: React.FC = () => {
       return;
     }
 
-    const payload: LinkDispatchSORequest = { 
+    const payload: LinkDispatchSORequest = {
       saleOrderNumber: so,
       outboundDelivery: outboundDelivery!,
-      salesOrderId: finalSalesOrderId
+      salesOrderId: finalSalesOrderId,
     };
 
     try {
@@ -459,69 +525,71 @@ const MaterialDispatchScreen: React.FC = () => {
           },
           ...prev,
         ]);
-        
+
         if (!isScan) clearAndFocusSO();
         else {
-             // Update feedback if scanning
-             setLastScannedCode(so);
-             setSessionCount(prev => prev + 1);
+          // Update feedback if scanning
+          setLastScannedCode(so);
+          setSessionCount((prev) => prev + 1);
         }
       } else {
         if (!isScan) {
-           setErrorMessage(getApiErrorMessage(result.error) || "Failed to link SO.");
-           setShowError(true);
-           clearAndFocusSO();
+          setErrorMessage(
+            getApiErrorMessage(result.error) || "Failed to link SO.",
+          );
+          setShowError(true);
+          clearAndFocusSO();
         } else {
-           console.log("Scan add failed:", result.error);
-           playErrorSound();
-           triggerVibration(400);
+          console.log("Scan add failed:", result.error);
+          playErrorSound();
+          triggerVibration(400);
         }
       }
     } catch {
-       if (!isScan) {
-         setErrorMessage("Failed to link SO.");
-         setShowError(true);
-         clearAndFocusSO();
-       } else {
-         playErrorSound();
-         triggerVibration(400);
-       }
+      if (!isScan) {
+        setErrorMessage("Failed to link SO.");
+        setShowError(true);
+        clearAndFocusSO();
+      } else {
+        playErrorSound();
+        triggerVibration(400);
+      }
     }
   }
 
   // Queue Processor
   useEffect(() => {
     const process = async () => {
-        if (processingRef.current) return;
-        if (pendingScansRef.current.length === 0) return;
+      if (processingRef.current) return;
+      if (pendingScansRef.current.length === 0) return;
 
-        processingRef.current = true;
-        const nextSo = pendingScansRef.current.shift();
+      processingRef.current = true;
+      const nextSo = pendingScansRef.current.shift();
 
-        if (nextSo) {
-            await coreAddSO(nextSo, true);
-        }
+      if (nextSo) {
+        await coreAddSO(nextSo, true);
+      }
 
-        processingRef.current = false;
-        
-        if (pendingScansRef.current.length > 0) {
-            setQueueTrigger(c => c + 1);
-        }
+      processingRef.current = false;
+
+      if (pendingScansRef.current.length > 0) {
+        setQueueTrigger((c) => c + 1);
+      }
     };
     process();
   }, [queueTrigger, items, dispatchId]);
 
   // Public entry point
   function addSO(raw: string, isScan = false) {
-      if (isScan) {
-          pendingScansRef.current.push(raw);
-          setQueueTrigger(c => c + 1);
-      } else {
-          // Manual entry - run direct or via queue? 
-          // Better direct if we want immediate feedback, but coreAddSO is async.
-          // Let's use coreAddSO directly for manual to handle errors in UI.
-          coreAddSO(raw, false);
-      }
+    if (isScan) {
+      pendingScansRef.current.push(raw);
+      setQueueTrigger((c) => c + 1);
+    } else {
+      // Manual entry - run direct or via queue?
+      // Better direct if we want immediate feedback, but coreAddSO is async.
+      // Let's use coreAddSO directly for manual to handle errors in UI.
+      coreAddSO(raw, false);
+    }
   }
 
   function formatTime(ts: number) {
@@ -550,7 +618,7 @@ const MaterialDispatchScreen: React.FC = () => {
         return;
       }
     }
-    
+
     // Reset session
     pendingScansRef.current = [];
     setLastScannedCode(null);
@@ -566,19 +634,22 @@ const MaterialDispatchScreen: React.FC = () => {
   const handleScanned = (result: BarcodeScanningResult) => {
     const value = (result?.data ?? "").trim();
     if (!value) return;
-    
+
     const now = Date.now();
     // Ignore the same barcode if scanned within 2 seconds to prevent rapid-fire errors/successes
-    if (value === lastProcessedScanRef.current.value && now - lastProcessedScanRef.current.time < 2000) {
+    if (
+      value === lastProcessedScanRef.current.value &&
+      now - lastProcessedScanRef.current.time < 2000
+    ) {
       return;
     }
     lastProcessedScanRef.current = { value, time: now };
-    
+
     triggerVibration(100);
-    
+
     // Add to queue
     addSO(value, true);
-    
+
     // Update local feedback immediately so user knows scan was registered
     // Actual success count updates when API returns in coreAddSO
   };
@@ -593,7 +664,9 @@ const MaterialDispatchScreen: React.FC = () => {
         const loadedForm: DispatchForm = {
           transporter: data.form?.transporter ?? "",
           // Normalize stored vehicle number: remove spaces + uppercase
-          vehicleNo: (data.form?.vehicleNo ?? "").replace(/\s+/g, "").toUpperCase(),
+          vehicleNo: (data.form?.vehicleNo ?? "")
+            .replace(/\s+/g, "")
+            .toUpperCase(),
           vehicleEntryId: data.form?.vehicleEntryId ?? null,
         };
         setForm(loadedForm);
@@ -620,7 +693,7 @@ const MaterialDispatchScreen: React.FC = () => {
         }
       }, 200);
       return () => clearTimeout(timeoutId);
-    }, [dispatchId, loadPendingVehicleEntries])
+    }, [dispatchId, loadPendingVehicleEntries]),
   );
 
   useEffect(() => {
@@ -642,29 +715,32 @@ const MaterialDispatchScreen: React.FC = () => {
   /* ------------------- RENDER ------------------- */
   // Sorting Logic
   const toggleSortMode = () => {
-      setSortMode(prev => {
-          if (prev === 'recent') return 'asc';
-          if (prev === 'asc') return 'desc';
-          return 'recent';
-      });
+    setSortMode((prev) => {
+      if (prev === "recent") return "asc";
+      if (prev === "asc") return "desc";
+      return "recent";
+    });
   };
 
   const getSortIcon = () => {
-      switch(sortMode) {
-          case 'asc': return 'sort-alphabetical-ascending';
-          case 'desc': return 'sort-alphabetical-descending';
-          default: return 'history';
-      }
+    switch (sortMode) {
+      case "asc":
+        return "sort-alphabetical-ascending";
+      case "desc":
+        return "sort-alphabetical-descending";
+      default:
+        return "history";
+    }
   };
 
   const sortedItems = useMemo(() => {
-    if (sortMode === 'recent') {
-        return items; // Already LIFO if we prepend
+    if (sortMode === "recent") {
+      return items; // Already LIFO if we prepend
     }
     return [...items].sort((a, b) => {
       const valA = a.soId || "";
       const valB = b.soId || "";
-      if (sortMode === 'asc') {
+      if (sortMode === "asc") {
         return valA.localeCompare(valB);
       } else {
         return valB.localeCompare(valA);
@@ -677,12 +753,17 @@ const MaterialDispatchScreen: React.FC = () => {
   React.useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <View style={{ flexDirection: "row", alignItems: "center", marginRight: 5 }}>
+        <View
+          style={{ flexDirection: "row", alignItems: "center", marginRight: 5 }}
+        >
           <TouchableOpacity onPress={handleAddNew} style={styles.addNewBtn}>
             <Text style={styles.addNewText}>Add New</Text>
           </TouchableOpacity>
           {dispatchId ? (
-            <TouchableOpacity onPress={openFilePicker} style={[styles.attachBtn, { marginLeft: 10 }]}>
+            <TouchableOpacity
+              onPress={openFilePicker}
+              style={[styles.attachBtn, { marginLeft: 10 }]}
+            >
               <Ionicons name="attach" size={22} color={C.blue} />
               {totalAttachments > 0 && (
                 <View style={styles.attachmentBadge}>
@@ -702,12 +783,18 @@ const MaterialDispatchScreen: React.FC = () => {
     <View style={styles.safe}>
       <View style={styles.container}>
         {/* Form */}
-        <View style={[styles.row2, { zIndex: 2000, alignItems: 'flex-start' }]}>
-          <View style={{ flex: 1 }} onLayout={(e) => setTrWidth(e.nativeEvent.layout.width)}>
+        <View style={[styles.row2, { zIndex: 2000, alignItems: "flex-start" }]}>
+          <View
+            style={{ flex: 1 }}
+            onLayout={(e) => setTrWidth(e.nativeEvent.layout.width)}
+          >
             <View style={styles.inputContainer}>
               <TextInput
                 ref={transporterRef}
-                style={[styles.input, { flex: 1, paddingRight: form.transporter ? 40 : 12 }]}
+                style={[
+                  styles.input,
+                  { flex: 1, paddingRight: form.transporter ? 40 : 12 },
+                ]}
                 placeholder={keyboardDisabled ? "" : "Transporter"}
                 placeholderTextColor={C.hint}
                 value={form.transporter}
@@ -726,7 +813,7 @@ const MaterialDispatchScreen: React.FC = () => {
                 showSoftInputOnFocus={!keyboardDisabled}
               />
               {form.transporter.length > 0 && (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.clearInputBtn}
                   onPress={() => {
                     onChange("transporter", "");
@@ -737,20 +824,26 @@ const MaterialDispatchScreen: React.FC = () => {
                 </TouchableOpacity>
               )}
               {loadingTransporters && (
-                <ActivityIndicator 
-                  size="small" 
-                  color={C.blue} 
-                  style={styles.spinnerIcon} 
+                <ActivityIndicator
+                  size="small"
+                  color={C.blue}
+                  style={styles.spinnerIcon}
                 />
               )}
             </View>
           </View>
 
-          <View style={{ flex: 1, position: 'relative' }} onLayout={(e) => setVehicleWidth(e.nativeEvent.layout.width)}>
+          <View
+            style={{ flex: 1, position: "relative" }}
+            onLayout={(e) => setVehicleWidth(e.nativeEvent.layout.width)}
+          >
             <View style={styles.inputContainer}>
               <TextInput
                 ref={vehicleRef}
-                style={[styles.input, { flex: 1, paddingRight: form.vehicleNo ? 40 : 12 }]}
+                style={[
+                  styles.input,
+                  { flex: 1, paddingRight: form.vehicleNo ? 40 : 12 },
+                ]}
                 placeholder={keyboardDisabled ? "" : "Vehicle Number"}
                 placeholderTextColor={C.hint}
                 autoCapitalize="characters"
@@ -758,17 +851,27 @@ const MaterialDispatchScreen: React.FC = () => {
                 value={form.vehicleNo}
                 onChangeText={(t) => {
                   const cleaned = t.replace(/\s+/g, "").toUpperCase();
-                  setForm((prev) => ({ ...prev, vehicleNo: cleaned, vehicleEntryId: null }));
+                  setForm((prev) => ({
+                    ...prev,
+                    vehicleNo: cleaned,
+                    vehicleEntryId: null,
+                  }));
                   setShowVehicleDropdown(true);
                 }}
                 onFocus={() => setShowVehicleDropdown(true)}
-                onBlur={() => setTimeout(() => setShowVehicleDropdown(false), 500)}
+                onBlur={() =>
+                  setTimeout(() => setShowVehicleDropdown(false), 500)
+                }
               />
               {form.vehicleNo.length > 0 && (
                 <TouchableOpacity
                   style={styles.clearInputBtn}
                   onPress={() => {
-                    setForm((prev) => ({ ...prev, vehicleNo: "", vehicleEntryId: null }));
+                    setForm((prev) => ({
+                      ...prev,
+                      vehicleNo: "",
+                      vehicleEntryId: null,
+                    }));
                     setShowVehicleDropdown(false);
                   }}
                 >
@@ -783,25 +886,41 @@ const MaterialDispatchScreen: React.FC = () => {
             disabled={!isFormValid || savingHeader || !!dispatchId}
             style={[
               styles.saveBtn,
-              (!isFormValid || savingHeader || !!dispatchId) && styles.disabledBtn,
+              (!isFormValid || savingHeader || !!dispatchId) &&
+                styles.disabledBtn,
             ]}
           >
             {savingHeader ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Ionicons
-                name="save-outline"
-                size={24}
-                color="#fff"
-              />
+              <Ionicons name="save-outline" size={20} color="#fff" />
             )}
           </TouchableOpacity>
+
+          {dispatchId && (
+            <TouchableOpacity
+              onPress={() => setShowDeleteDispatchModal(true)}
+              disabled={deletingDispatch}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: "#EF4444", marginLeft: 8 },
+              ]}
+            >
+              {deletingDispatch ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Ionicons name="trash-outline" size={20} color="#fff" />
+              )}
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Transporter Dropdown */}
         {sortedTransporters.length > 0 && (
           <View style={styles.dropdownOverlay}>
-            <View style={[styles.dropdownContainer, { width: trWidth || '48%' }]}>
+            <View
+              style={[styles.dropdownContainer, { width: trWidth || "48%" }]}
+            >
               <FlatList
                 data={sortedTransporters}
                 keyExtractor={(item) => item.id.toString()}
@@ -819,7 +938,12 @@ const MaterialDispatchScreen: React.FC = () => {
                       clearTransporters();
                     }}
                   >
-                    <Ionicons name="bus-outline" size={16} color={C.blue} style={{ marginRight: 10 }} />
+                    <Ionicons
+                      name="bus-outline"
+                      size={16}
+                      color={C.blue}
+                      style={{ marginRight: 10 }}
+                    />
                     <Text style={styles.transporterName}>{item.name}</Text>
                   </TouchableOpacity>
                 )}
@@ -829,47 +953,70 @@ const MaterialDispatchScreen: React.FC = () => {
         )}
 
         {/* Vehicle Number Dropdown */}
-        {showVehicleDropdown && !dispatchId && filteredVehicleEntries.length > 0 && (
-          <View style={[styles.dropdownOverlay, { left: 14 + trWidth + 8 }]}>
-            <View style={[styles.dropdownContainer, { width: vehicleWidth || '48%' }]}>
-              <FlatList
-                data={filteredVehicleEntries}
-                keyExtractor={(item) => item.id.toString()}
-                keyboardShouldPersistTaps="always"
-                nestedScrollEnabled={true}
-                style={{ maxHeight: 280 }}
-                showsVerticalScrollIndicator={true}
-                persistentScrollbar={true}
-                contentContainerStyle={{ paddingVertical: 4 }}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[styles.dropdownItem, form.vehicleEntryId === item.id && { backgroundColor: '#EFF6FF' }]}
-                    onPress={() => {
-                      setForm((prev) => ({
-                        ...prev,
-                        vehicleNo: item.vehicleNumber,
-                        vehicleEntryId: item.id,
-                        transporter: prev.transporter || item.transporterName,
-                      }));
-                      setShowVehicleDropdown(false);
-                    }}
-                  >
-                    <Ionicons name="car-outline" size={16} color={C.blue} style={{ marginRight: 10 }} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.transporterName}>{item.vehicleNumber}</Text>
-                      <Text style={{ fontSize: 11, color: C.hint, marginTop: 1 }} numberOfLines={1}>
-                        {item.transporterName}{item.customerName ? ` · ${item.customerName}` : ""}
-                      </Text>
-                    </View>
-                    {form.vehicleEntryId === item.id && (
-                      <Ionicons name="checkmark" size={16} color={C.blue} />
-                    )}
-                  </TouchableOpacity>
-                )}
-              />
+        {showVehicleDropdown &&
+          !dispatchId &&
+          filteredVehicleEntries.length > 0 && (
+            <View style={[styles.dropdownOverlay, { left: 14 + trWidth + 8 }]}>
+              <View
+                style={[
+                  styles.dropdownContainer,
+                  { width: vehicleWidth || "48%" },
+                ]}
+              >
+                <FlatList
+                  data={filteredVehicleEntries}
+                  keyExtractor={(item) => item.id.toString()}
+                  keyboardShouldPersistTaps="always"
+                  nestedScrollEnabled={true}
+                  style={{ maxHeight: 280 }}
+                  showsVerticalScrollIndicator={true}
+                  persistentScrollbar={true}
+                  contentContainerStyle={{ paddingVertical: 4 }}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={[
+                        styles.dropdownItem,
+                        form.vehicleEntryId === item.id && {
+                          backgroundColor: "#EFF6FF",
+                        },
+                      ]}
+                      onPress={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          vehicleNo: item.vehicleNumber,
+                          vehicleEntryId: item.id,
+                          transporter: prev.transporter || item.transporterName,
+                        }));
+                        setShowVehicleDropdown(false);
+                      }}
+                    >
+                      <Ionicons
+                        name="car-outline"
+                        size={16}
+                        color={C.blue}
+                        style={{ marginRight: 10 }}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.transporterName}>
+                          {item.vehicleNumber}
+                        </Text>
+                        <Text
+                          style={{ fontSize: 11, color: C.hint, marginTop: 1 }}
+                          numberOfLines={1}
+                        >
+                          {item.transporterName}
+                          {item.customerName ? ` · ${item.customerName}` : ""}
+                        </Text>
+                      </View>
+                      {form.vehicleEntryId === item.id && (
+                        <Ionicons name="checkmark" size={16} color={C.blue} />
+                      )}
+                    </TouchableOpacity>
+                  )}
+                />
+              </View>
             </View>
-          </View>
-        )}
+          )}
 
         {/* SO & Attachments Section - ONLY RENDER IF DISPATCH ID EXISTS */}
         {dispatchId ? (
@@ -880,7 +1027,9 @@ const MaterialDispatchScreen: React.FC = () => {
                   ref={soRef}
                   value={value}
                   onChangeText={setValue}
-                  placeholder={keyboardDisabled ? "Scan SO..." : "Scan or enter SO"}
+                  placeholder={
+                    keyboardDisabled ? "Scan SO..." : "Scan or enter SO"
+                  }
                   placeholderTextColor={C_sales.sub}
                   style={[styles_sales.input, { paddingRight: 44 }]}
                   returnKeyType="done"
@@ -921,30 +1070,40 @@ const MaterialDispatchScreen: React.FC = () => {
             <View style={[styles_sales.tableCard, { marginTop: 12 }]}>
               <View style={[styles_sales.row, styles_sales.headerRow]}>
                 <Text style={[styles_sales.th, { width: 40 }]}>S/No</Text>
-                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
+                <View
+                  style={{
+                    flex: 1,
+                    flexDirection: "row",
+                    alignItems: "center",
+                  }}
+                >
                   <Text style={styles_sales.th}>SO Number</Text>
-                  <TouchableOpacity 
-                      onPress={toggleSortMode}
-                      style={{
-                          padding: 4,
-                          backgroundColor: '#E5E7EB',
-                          borderRadius: 6,
-                          marginLeft: 6
-                      }}
+                  <TouchableOpacity
+                    onPress={toggleSortMode}
+                    style={{
+                      padding: 4,
+                      backgroundColor: "#E5E7EB",
+                      borderRadius: 6,
+                      marginLeft: 6,
+                    }}
                   >
-                      <MaterialCommunityIcons 
-                          name={getSortIcon()} 
-                          size={16} 
-                          color={C.accent} 
-                      />
+                    <MaterialCommunityIcons
+                      name={getSortIcon()}
+                      size={16}
+                      color={C.accent}
+                    />
                   </TouchableOpacity>
                 </View>
                 <Text style={[styles_sales.th, { width: 80 }]}>Time</Text>
+                <Text
+                  style={[styles_sales.th, { width: 50, textAlign: "center" }]}
+                >
+                  Actions
+                </Text>
               </View>
               <FlatList
                 style={{ flex: 1 }}
                 data={sortedItems}
-
                 keyExtractor={(it) => it.linkId.toString()}
                 contentContainerStyle={
                   items.length === 0 && { paddingVertical: 24 }
@@ -956,21 +1115,43 @@ const MaterialDispatchScreen: React.FC = () => {
                   <View style={styles_sales.row}>
                     <View style={{ width: 40 }}>
                       <Text style={styles_sales.td}>
-                        {sortMode === 'desc' ? items.length - index : index + 1}
+                        {sortMode === "desc" ? items.length - index : index + 1}
                       </Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles_sales.soMainText}>{item.soId}</Text>
                       {item.isDuplicateSO && !!item.outboundDelivery && (
-                         <Text style={{ fontSize: 11, color: "#3B82F6", marginTop: 2, fontWeight: '500' }} numberOfLines={1}>
-                           OBD: {item.outboundDelivery}
-                         </Text>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: "#3B82F6",
+                            marginTop: 2,
+                            fontWeight: "500",
+                          }}
+                          numberOfLines={1}
+                        >
+                          OBD: {item.outboundDelivery}
+                        </Text>
                       )}
                     </View>
                     <View style={{ width: 80 }}>
                       <Text style={styles_sales.td}>
                         {formatTime(item.createdAt)}
                       </Text>
+                    </View>
+                    <View style={{ width: 50, alignItems: "center" }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setLinkIdPendingDelete(item.linkId);
+                          setShowDeleteSOModal(true);
+                        }}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={18}
+                          color="#EF4444"
+                        />
+                      </TouchableOpacity>
                     </View>
                   </View>
                 )}
@@ -1006,6 +1187,76 @@ const MaterialDispatchScreen: React.FC = () => {
         </View>
       </Modal>
 
+      {/* Confirm: Delete Dispatch */}
+      <Modal visible={showDeleteDispatchModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmationModal}>
+            <Text style={styles.confirmationTitle}>Delete Dispatch</Text>
+            <Text style={styles.confirmationMessage}>
+              Delete this dispatch record? Mapped SO numbers will be unmapped
+              and their status reverted. This cannot be undone.
+            </Text>
+            <View style={styles.confirmationButtons}>
+              <TouchableOpacity
+                onPress={() => setShowDeleteDispatchModal(false)}
+                style={[styles.confirmationButton, styles.cancelButton]}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  setShowDeleteDispatchModal(false);
+                  await handleDeleteDispatch();
+                }}
+                style={[
+                  styles.confirmationButton,
+                  { backgroundColor: "#EF4444" },
+                ]}
+              >
+                <Text style={styles.confirmButtonText}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Confirm: Delete SO */}
+      <Modal visible={showDeleteSOModal} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.confirmationModal}>
+            <Text style={styles.confirmationTitle}>Remove SO</Text>
+            <Text style={styles.confirmationMessage}>
+              Remove this SO from the dispatch? Its status will revert to F105.
+            </Text>
+            <View style={styles.confirmationButtons}>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowDeleteSOModal(false);
+                  setLinkIdPendingDelete(null);
+                }}
+                style={[styles.confirmationButton, styles.cancelButton]}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  setShowDeleteSOModal(false);
+                  if (linkIdPendingDelete)
+                    await handleDeleteSOItem(linkIdPendingDelete);
+                  setLinkIdPendingDelete(null);
+                }}
+                style={[
+                  styles.confirmationButton,
+                  { backgroundColor: "#EF4444" },
+                ]}
+              >
+                <Text style={styles.confirmButtonText}>Remove</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={showSuccess} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.successModal}>
@@ -1033,27 +1284,44 @@ const MaterialDispatchScreen: React.FC = () => {
         <View style={styles.modalOverlay}>
           <View style={styles_obd.container}>
             <View style={styles_obd.header}>
-              <Text style={styles_obd.title}>Select OBD for {currentSearchSo} ({obdResults.length})</Text>
-              <Text style={styles_obd.subtitle}>Multiple entries found. Please select one:</Text>
+              <Text style={styles_obd.title}>
+                Select OBD for {currentSearchSo} ({obdResults.length})
+              </Text>
+              <Text style={styles_obd.subtitle}>
+                Multiple entries found. Please select one:
+              </Text>
             </View>
 
             <FlatList
               data={obdResults}
               keyExtractor={(item) => item.id.toString()}
               renderItem={({ item }) => (
-                <TouchableOpacity 
-                   style={styles_obd.card}
-                   onPress={() => {
-                     setShowObdModal(false);
-                     coreAddSO(currentSearchSo, false, item.outboundDelivery, item.id);
-                   }}
+                <TouchableOpacity
+                  style={styles_obd.card}
+                  onPress={() => {
+                    setShowObdModal(false);
+                    coreAddSO(
+                      currentSearchSo,
+                      false,
+                      item.outboundDelivery,
+                      item.id,
+                    );
+                  }}
                 >
                   <View style={styles_obd.cardIconWrap}>
-                    <Ionicons name="document-text-outline" size={24} color={C.blue} />
+                    <Ionicons
+                      name="document-text-outline"
+                      size={24}
+                      color={C.blue}
+                    />
                   </View>
                   <View style={styles_obd.cardContent}>
-                    <Text style={styles_obd.cardObdText}>OBD: {item.outboundDelivery}</Text>
-                    <Text style={styles_obd.cardSoText}>SO: {item.saleOrderNumber}</Text>
+                    <Text style={styles_obd.cardObdText}>
+                      OBD: {item.outboundDelivery}
+                    </Text>
+                    <Text style={styles_obd.cardSoText}>
+                      SO: {item.saleOrderNumber}
+                    </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={C.border} />
                 </TouchableOpacity>
@@ -1064,7 +1332,7 @@ const MaterialDispatchScreen: React.FC = () => {
             />
 
             <View style={styles_obd.footer}>
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => setShowObdModal(false)}
                 style={styles_obd.cancelBtn}
               >
@@ -1102,40 +1370,61 @@ const MaterialDispatchScreen: React.FC = () => {
             style={styles_scan.fullscreenCamera}
             facing="back"
             barcodeScannerSettings={{
-               barcodeTypes: [
-                "qr", "code128", "ean13", "ean8", "upc_a", "upc_e", 
-                "code39", "codabar", "code93", "pdf417", "datamatrix"
+              barcodeTypes: [
+                "qr",
+                "code128",
+                "ean13",
+                "ean8",
+                "upc_a",
+                "upc_e",
+                "code39",
+                "codabar",
+                "code93",
+                "pdf417",
+                "datamatrix",
               ],
             }}
             onBarcodeScanned={handleScanned}
           />
-          
+
           {/* Top Bar */}
           <View style={styles_scan.fullscreenTopBar}>
             <Text style={styles_scan.fullscreenTitle}>Multi-Scan Mode</Text>
-            <Pressable onPress={closeScanner} style={styles_scan.fullscreenCloseBtn}>
+            <Pressable
+              onPress={closeScanner}
+              style={styles_scan.fullscreenCloseBtn}
+            >
               <Text style={styles_scan.closeBtnText}>Done</Text>
             </Pressable>
           </View>
-          
+
           {/* Bottom Bar with Feedback */}
           <View style={styles_scan.fullscreenBottomBar}>
-            <Text style={styles_scan.fullscreenHint}>Align codes within frame to scan</Text>
+            <Text style={styles_scan.fullscreenHint}>
+              Align codes within frame to scan
+            </Text>
             {sessionCount > 0 && (
-               <View style={styles_scan.scanFeedback}>
-                  <Text style={styles_scan.scanCounter}>Scanned: {sessionCount}</Text>
-                  {lastScannedCode && (
-                     <Text style={styles_scan.lastScanText} numberOfLines={1}>
-                        Last: {lastScannedCode}
-                     </Text>
-                  )}
-               </View>
+              <View style={styles_scan.scanFeedback}>
+                <Text style={styles_scan.scanCounter}>
+                  Scanned: {sessionCount}
+                </Text>
+                {lastScannedCode && (
+                  <Text style={styles_scan.lastScanText} numberOfLines={1}>
+                    Last: {lastScannedCode}
+                  </Text>
+                )}
+              </View>
             )}
           </View>
-          
+
           {/* Focus Frame Overlay */}
           <View style={styles_scan.focusFrameContainer} pointerEvents="none">
-             <View style={[styles_scan.focusFrame, sessionCount > 0 ? { borderColor: "#10B981" } : null]} />
+            <View
+              style={[
+                styles_scan.focusFrame,
+                sessionCount > 0 ? { borderColor: "#10B981" } : null,
+              ]}
+            />
           </View>
         </View>
       </Modal>
@@ -1278,52 +1567,52 @@ const styles = StyleSheet.create({
   cancelButtonText: { color: "#374151", fontWeight: "600", fontSize: 15 },
   confirmButtonText: { color: "#fff", fontWeight: "600", fontSize: 15 },
   dropdownOverlay: {
-    position: 'absolute',
+    position: "absolute",
     top: 58, // Exactly below the header row
     left: 14, // Matches container horizontal padding
     right: 14,
     zIndex: 9999,
-    pointerEvents: 'box-none',
+    pointerEvents: "box-none",
   },
   dropdownContainer: {
-    backgroundColor: '#fff',
+    backgroundColor: "#fff",
     borderRadius: 12,
     elevation: 12,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.25,
     shadowRadius: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    overflow: 'hidden',
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
   },
   dropdownItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#F8FAFC',
+    borderBottomColor: "#F8FAFC",
   },
   transporterName: {
     fontSize: 15,
-    fontWeight: '500',
-    color: '#1F2937',
+    fontWeight: "500",
+    color: "#1F2937",
   },
   inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
+    flexDirection: "row",
+    alignItems: "center",
+    position: "relative",
   },
   clearInputBtn: {
-    position: 'absolute',
+    position: "absolute",
     right: 10,
-    height: '100%',
-    justifyContent: 'center',
+    height: "100%",
+    justifyContent: "center",
     paddingHorizontal: 4,
   },
   spinnerIcon: {
-    position: 'absolute',
+    position: "absolute",
     right: 35,
     top: 14,
   },
@@ -1478,7 +1767,7 @@ const styles_scan = StyleSheet.create({
   fullscreenCamera: { flex: 1 },
   fullscreenTopBar: {
     position: "absolute",
-    top: Platform.OS === 'ios' ? 44 : 16,
+    top: Platform.OS === "ios" ? 44 : 16,
     left: 16,
     right: 16,
     height: 48,
@@ -1497,7 +1786,9 @@ const styles_scan = StyleSheet.create({
     borderRadius: 8,
   },
   closeBtnText: {
-    fontWeight: "700", color: "#000", fontSize: 14
+    fontWeight: "700",
+    color: "#000",
+    fontSize: 14,
   },
   fullscreenBottomBar: {
     position: "absolute",
@@ -1512,15 +1803,28 @@ const styles_scan = StyleSheet.create({
   },
   fullscreenHint: { color: "#ccc", fontSize: 13 },
   scanFeedback: {
-     alignItems: "center",
-     width: "100%",
+    alignItems: "center",
+    width: "100%",
   },
   scanCounter: { color: "#4ADE80", fontWeight: "700", fontSize: 16 },
-  lastScanText: { color: "#fff", fontSize: 14, marginTop: 2, textAlign: "center", width: "100%" },
-  
-  focusFrameContainer: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  focusFrame: {
-    width: 260, height: 260, borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)', borderRadius: 24
-  }
-});
+  lastScanText: {
+    color: "#fff",
+    fontSize: 14,
+    marginTop: 2,
+    textAlign: "center",
+    width: "100%",
+  },
 
+  focusFrameContainer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  focusFrame: {
+    width: 260,
+    height: 260,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.6)",
+    borderRadius: 24,
+  },
+});

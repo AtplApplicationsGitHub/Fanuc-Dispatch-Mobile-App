@@ -95,40 +95,6 @@ const SettingsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.content}>
-        <View style={styles.storageCard}>
-          <View style={styles.storageHeader}>
-            <View style={styles.settingInfo}>
-              <View style={[styles.iconContainer, { backgroundColor: '#E8F7EF' }]}>
-                <MaterialIcons name="storage" size={24} color="#16A34A" />
-              </View>
-              <View style={styles.settingTextContainer}>
-                <Text style={styles.settingLabel}>Device Storage</Text>
-                <Text style={styles.settingDescription}>
-                  Used internal storage
-                </Text>
-              </View>
-            </View>
-
-            <TouchableOpacity
-              onPress={loadStorageInfo}
-              activeOpacity={0.75}
-              style={styles.refreshButton}
-              accessibilityRole="button"
-              accessibilityLabel="Refresh storage information"
-            >
-              <Ionicons name="refresh" size={18} color="#111827" />
-            </TouchableOpacity>
-          </View>
-
-          {storageError ? (
-            <Text style={styles.errorText}>{storageError}</Text>
-          ) : (
-            <View style={styles.usedStorageBox}>
-              <Text style={styles.usedStorageValue}>{bytesToGB(storageInfo.used)}</Text>
-              <Text style={styles.storageLabel}>Used</Text>
-            </View>
-          )}
-        </View>
 
         <View style={styles.settingCard}>
           <View style={styles.settingInfo}>

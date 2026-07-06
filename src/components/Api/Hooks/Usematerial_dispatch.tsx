@@ -1,4 +1,3 @@
-// material_dispatch_server.tsx
 import * as DocumentPicker from "expo-document-picker";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { API_ENDPOINTS } from "../Endpoints"; // Adjust path if needed
@@ -10,9 +9,9 @@ import {
 
 export type CreateDispatchHeaderRequest = {
   customerName?: string;
-  transporterName: string;     // Required
+  transporterName: string; // Required
   address?: string;
-  vehicleNumber: string;       // Required
+  vehicleNumber: string; // Required
 };
 
 export type UpdateDispatchHeaderRequest = {
@@ -20,8 +19,8 @@ export type UpdateDispatchHeaderRequest = {
   customerName?: string;
   address?: string;
   transporterId?: string;
-  transporterName?: string;    // Optional in update (but required if updating header meaningfully)
-  vehicleNumber?: string;      // Optional in update
+  transporterName?: string; // Optional in update (but required if updating header meaningfully)
+  vehicleNumber?: string; // Optional in update
 };
 
 export type LinkDispatchSORequest = {
@@ -78,13 +77,17 @@ let inMemoryToken: string | null = null;
 const withTimeout = <T,>(p: Promise<T>, ms = TIMEOUT_MS) =>
   Promise.race<T>([
     p,
-    new Promise<T>((_, rej) => setTimeout(() => rej(new Error("Request timed out")), ms)),
+    new Promise<T>((_, rej) =>
+      setTimeout(() => rej(new Error("Request timed out")), ms),
+    ),
   ]);
 
 async function parseErrorBody(res: Response): Promise<string> {
   try {
     const data = await res.clone().json();
-    return (data as any)?.message || (data as any)?.error || JSON.stringify(data);
+    return (
+      (data as any)?.message || (data as any)?.error || JSON.stringify(data)
+    );
   } catch {
     try {
       return (await res.clone().text())?.slice(0, 500);
@@ -106,9 +109,13 @@ export async function clearAccessToken(): Promise<void> {
   await clearStoredAccessToken();
 }
 
-async function getToken(opts?: { forceRefresh?: boolean }): Promise<string | null> {
+async function getToken(opts?: {
+  forceRefresh?: boolean;
+}): Promise<string | null> {
   if (!opts?.forceRefresh && inMemoryToken) return inMemoryToken;
-  const token = await getStoredAccessToken({ forceRefresh: opts?.forceRefresh });
+  const token = await getStoredAccessToken({
+    forceRefresh: opts?.forceRefresh,
+  });
   inMemoryToken = normalizeToken(token);
   return inMemoryToken;
 }
@@ -117,7 +124,10 @@ function normalizeToken(val: string | null | undefined): string | null {
   if (!val) return null;
   let token = String(val).trim();
   if (!token) return null;
-  if ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"))) {
+  if (
+    (token.startsWith('"') && token.endsWith('"')) ||
+    (token.startsWith("'") && token.endsWith("'"))
+  ) {
     token = token.slice(1, -1).trim();
   }
   if (/^bearer\s+/i.test(token)) {
@@ -129,7 +139,7 @@ function normalizeToken(val: string | null | undefined): string | null {
 async function doAuthorizedFetch(
   url: string,
   init: RequestInit,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<Response> {
   const fallbackHeaders = (init.headers || {}) as Record<string, string>;
   let token = normalizeToken(opts?.token) ?? (await getToken());
@@ -143,7 +153,7 @@ async function doAuthorizedFetch(
           ...fallbackHeaders,
           Authorization: `Bearer ${tok}`,
         },
-      })
+      }),
     );
 
   let res = await requestWithToken(token);
@@ -163,10 +173,14 @@ async function doAuthorizedFetch(
 // CREATE HEADER
 export async function createDispatchHeader(
   payload: CreateDispatchHeaderRequest,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult<{ id: string }>> {
   if (!payload.transporterName?.trim() || !payload.vehicleNumber?.trim()) {
-    return { ok: false, status: 0, error: "Transporter name and vehicle number are required." };
+    return {
+      ok: false,
+      status: 0,
+      error: "Transporter name and vehicle number are required.",
+    };
   }
 
   try {
@@ -180,7 +194,7 @@ export async function createDispatchHeader(
         },
         body: JSON.stringify(payload),
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -192,7 +206,14 @@ export async function createDispatchHeader(
     const data = await res.json();
     return { ok: true, status: res.status, data: { id: data.id } };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
@@ -200,12 +221,19 @@ export async function createDispatchHeader(
 export async function updateDispatchHeader(
   dispatchId: string,
   payload: UpdateDispatchHeaderRequest,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult> {
   // Only enforce if the fields are provided in the payload
-  if ((payload.transporterName !== undefined && !payload.transporterName.trim()) ||
-      (payload.vehicleNumber !== undefined && !payload.vehicleNumber.trim())) {
-    return { ok: false, status: 0, error: "Transporter name and vehicle number cannot be empty." };
+  if (
+    (payload.transporterName !== undefined &&
+      !payload.transporterName.trim()) ||
+    (payload.vehicleNumber !== undefined && !payload.vehicleNumber.trim())
+  ) {
+    return {
+      ok: false,
+      status: 0,
+      error: "Transporter name and vehicle number cannot be empty.",
+    };
   }
 
   try {
@@ -219,7 +247,7 @@ export async function updateDispatchHeader(
         },
         body: JSON.stringify(payload),
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -230,7 +258,14 @@ export async function updateDispatchHeader(
     const data = await res.json().catch(() => ({}));
     return { ok: true, status: res.status, data };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
@@ -238,10 +273,13 @@ export async function updateDispatchHeader(
 export async function linkSalesOrder(
   dispatchId: string,
   payload: LinkDispatchSORequest,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult<DispatchSOLink>> {
-  const normalizedSO = payload.saleOrderNumber ? payload.saleOrderNumber.replace(/\s+/g, "").toUpperCase() : "";
-  if (!normalizedSO && !payload.salesOrderId) return { ok: false, status: 0, error: "SO number or ID required." };
+  const normalizedSO = payload.saleOrderNumber
+    ? payload.saleOrderNumber.replace(/\s+/g, "").toUpperCase()
+    : "";
+  if (!normalizedSO && !payload.salesOrderId)
+    return { ok: false, status: 0, error: "SO number or ID required." };
 
   try {
     const requestBody = payload.salesOrderId
@@ -258,7 +296,7 @@ export async function linkSalesOrder(
         },
         body: JSON.stringify(requestBody),
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -269,14 +307,21 @@ export async function linkSalesOrder(
     const data = await res.json();
     return { ok: true, status: res.status, data };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
 // DELETE SO LINK
 export async function deleteSalesOrderLink(
   soLinkId: number,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult> {
   try {
     const res = await doAuthorizedFetch(
@@ -287,7 +332,7 @@ export async function deleteSalesOrderLink(
           Accept: "application/json",
         },
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -297,7 +342,42 @@ export async function deleteSalesOrderLink(
 
     return { ok: true, status: res.status, data: { message: "Removed" } };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
+  }
+}
+
+// DELETE DISPATCH HEADER (and its mapped SOs, if any)
+export async function deleteDispatchHeader(
+  dispatchId: string,
+  opts?: { token?: string },
+): Promise<ApiResult> {
+  try {
+    const res = await doAuthorizedFetch(
+      API_ENDPOINTS.DISPATCH.DELETE(dispatchId),
+      { method: "DELETE", headers: { Accept: "application/json" } },
+      opts,
+    );
+    if (!res.ok) {
+      const err = await parseErrorBody(res);
+      return { ok: false, status: res.status, error: err };
+    }
+    return { ok: true, status: res.status, data: { message: "Deleted" } };
+  } catch (e: any) {
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
@@ -313,9 +393,10 @@ export type FileUploadSpec = {
 export async function uploadAttachments(
   dispatchId: string,
   files: FileUploadSpec[],
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult> {
-  if (!files?.length) return { ok: false, status: 0, error: "No files selected." };
+  if (!files?.length)
+    return { ok: false, status: 0, error: "No files selected." };
 
   const formData = new FormData();
   files.forEach((file, i) => {
@@ -336,7 +417,7 @@ export async function uploadAttachments(
         },
         body: formData,
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -347,14 +428,21 @@ export async function uploadAttachments(
     const data = await res.json().catch(() => ({}));
     return { ok: true, status: res.status, data };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
 // GET ATTACHMENTS
 export async function getAttachments(
   dispatchId: string,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult<DispatchAttachment[]>> {
   try {
     const res = await doAuthorizedFetch(
@@ -365,23 +453,31 @@ export async function getAttachments(
           Accept: "application/json",
         },
       },
-      opts
+      opts,
     );
 
     const data: DispatchAttachment[] = await res.json();
     return { ok: true, status: res.status, data };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
 // SEARCH SO
 export async function searchSalesOrder(
   soNumber: string,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult<SOSearchResult[]>> {
   const normalizedSO = soNumber.replace(/\s+/g, "").toUpperCase();
-  if (!normalizedSO) return { ok: false, status: 0, error: "SO number required." };
+  if (!normalizedSO)
+    return { ok: false, status: 0, error: "SO number required." };
 
   try {
     const res = await doAuthorizedFetch(
@@ -392,7 +488,7 @@ export async function searchSalesOrder(
           Accept: "application/json",
         },
       },
-      opts
+      opts,
     );
 
     if (!res.ok) {
@@ -403,7 +499,14 @@ export async function searchSalesOrder(
     const data = await res.json();
     return { ok: true, status: res.status, data };
   } catch (e: any) {
-    return { ok: false, status: 0, error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error" };
+    return {
+      ok: false,
+      status: 0,
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
+    };
   }
 }
 
@@ -418,13 +521,13 @@ export type PendingVehicleEntry = {
 export async function fetchPendingVehicleEntries(
   startDate: string,
   endDate: string,
-  opts?: { token?: string }
+  opts?: { token?: string },
 ): Promise<ApiResult<PendingVehicleEntry[]>> {
   try {
     const res = await doAuthorizedFetch(
       API_ENDPOINTS.DISPATCH.PENDING_VEHICLE_ENTRIES(startDate, endDate),
       { method: "GET", headers: { Accept: "application/json" } },
-      opts
+      opts,
     );
     if (!res.ok) {
       const err = await parseErrorBody(res);
@@ -436,100 +539,102 @@ export async function fetchPendingVehicleEntries(
     return {
       ok: false,
       status: 0,
-      error: e?.message === "Request timed out" ? "Network timeout" : e?.message || "Network error",
+      error:
+        e?.message === "Request timed out"
+          ? "Network timeout"
+          : e?.message || "Network error",
     };
   }
 }
 
 // 🔹 NEW: Transporter Lookup Hook
 export const useTransportersLookup = () => {
-    const [transporters, setTransporters] = useState<Transporter[]>([]);
-    const [loadingTransporters, setLoadingTransporters] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+  const [transporters, setTransporters] = useState<Transporter[]>([]);
+  const [loadingTransporters, setLoadingTransporters] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const searchControllerRef = useRef<AbortController | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchControllerRef = useRef<AbortController | null>(null);
 
-    const clearTransporters = useCallback(() => setTransporters([]), []);
+  const clearTransporters = useCallback(() => setTransporters([]), []);
 
-    const searchTransporters = useCallback(
-        async (query: string) => {
-            const trimmed = query?.trim() ?? "";
-            if (trimmed.length < 3) {
-                setTransporters([]);
-                return;
-            }
+  const searchTransporters = useCallback(async (query: string) => {
+    const trimmed = query?.trim() ?? "";
+    if (trimmed.length < 3) {
+      setTransporters([]);
+      return;
+    }
 
-            if (searchControllerRef.current) {
-                searchControllerRef.current.abort();
-            }
-            const controller = new AbortController();
-            searchControllerRef.current = controller;
+    if (searchControllerRef.current) {
+      searchControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    searchControllerRef.current = controller;
 
-            setLoadingTransporters(true);
-            setError(null);
+    setLoadingTransporters(true);
+    setError(null);
 
-            try {
-                const url = `${API_ENDPOINTS.DISPATCH.FETCH_TRANSPORTERS}?search=${encodeURIComponent(trimmed)}`;
-                const res = await doAuthorizedFetch(url, {
-                    method: "GET",
-                    headers: {
-                        "Content-Type": "application/json",
-                        Accept: "application/json",
-                    },
-                    signal: controller.signal,
-                });
-
-                if (!res.ok) {
-                    if (res.status === 404) {
-                        setTransporters([]);
-                        return;
-                    }
-                    const body = await parseErrorBody(res);
-                    throw new Error(body || `Failed to fetch transporters (${res.status})`);
-                }
-
-                const data = (await res.json()) as Transporter[];
-                if (!Array.isArray(data)) throw new Error("Invalid response format from server");
-                setTransporters(data);
-            } catch (err: any) {
-                if (err?.name === "AbortError") {
-                    // ignored
-                } else {
-                    console.error("searchTransporters error:", err);
-                    setError(err?.message ?? "Failed to load transporters");
-                    setTransporters([]);
-                }
-            } finally {
-                setLoadingTransporters(false);
-                if (searchControllerRef.current === controller) searchControllerRef.current = null;
-            }
+    try {
+      const url = `${API_ENDPOINTS.DISPATCH.FETCH_TRANSPORTERS}?search=${encodeURIComponent(trimmed)}`;
+      const res = await doAuthorizedFetch(url, {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
         },
-        []
-    );
+        signal: controller.signal,
+      });
 
-    const debouncedSearchTransporters = useCallback(
-        (query: string) => {
-            if (debounceRef.current) clearTimeout(debounceRef.current);
-            debounceRef.current = setTimeout(() => {
-                searchTransporters(query);
-            }, 400);
-        },
-        [searchTransporters]
-    );
+      if (!res.ok) {
+        if (res.status === 404) {
+          setTransporters([]);
+          return;
+        }
+        const body = await parseErrorBody(res);
+        throw new Error(body || `Failed to fetch transporters (${res.status})`);
+      }
 
-    useEffect(() => {
-        return () => {
-            if (debounceRef.current) clearTimeout(debounceRef.current);
-            searchControllerRef.current?.abort();
-        };
-    }, []);
+      const data = (await res.json()) as Transporter[];
+      if (!Array.isArray(data))
+        throw new Error("Invalid response format from server");
+      setTransporters(data);
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        // ignored
+      } else {
+        console.error("searchTransporters error:", err);
+        setError(err?.message ?? "Failed to load transporters");
+        setTransporters([]);
+      }
+    } finally {
+      setLoadingTransporters(false);
+      if (searchControllerRef.current === controller)
+        searchControllerRef.current = null;
+    }
+  }, []);
 
-    return {
-        transporters,
-        loadingTransporters,
-        error,
-        debouncedSearchTransporters,
-        clearTransporters,
+  const debouncedSearchTransporters = useCallback(
+    (query: string) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        searchTransporters(query);
+      }, 400);
+    },
+    [searchTransporters],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      searchControllerRef.current?.abort();
     };
+  }, []);
+
+  return {
+    transporters,
+    loadingTransporters,
+    error,
+    debouncedSearchTransporters,
+    clearTransporters,
+  };
 };
