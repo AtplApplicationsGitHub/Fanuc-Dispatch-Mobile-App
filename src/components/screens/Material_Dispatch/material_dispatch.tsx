@@ -124,12 +124,11 @@ const MaterialDispatchScreen: React.FC = () => {
   const [obdResults, setObdResults] = useState<SOSearchResult[]>([]);
   const [currentSearchSo, setCurrentSearchSo] = useState("");
   const [searchingSo, setSearchingSo] = useState(false);
-  const getApiErrorMessage = useCallback((err?: string) => {
+  const getApiErrorMessage = useCallback((err?: string, status?: number) => {
     const msg = (err || "").toLowerCase();
     if (
-      msg.includes("unauthorized") ||
-      msg.includes("401") ||
-      msg.includes("jwt")
+      status === 401 ||
+      (!status && (msg.includes("unauthorized") || msg.includes("jwt")))
     ) {
       return "Session expired or invalid token. Please logout and login again.";
     }
@@ -250,6 +249,15 @@ const MaterialDispatchScreen: React.FC = () => {
   const pendingScansRef = useRef<string[]>([]);
   const [queueTrigger, setQueueTrigger] = useState(0);
   const processingRef = useRef(false);
+  const scanPaymentErrorRef = useRef(false);
+  const [scanPaymentError, setScanPaymentError] = useState<string | null>(null);
+
+  const acknowledgeScanPaymentError = () => {
+    scanPaymentErrorRef.current = false;
+    setScanPaymentError(null);
+    // Resume queued scans without losing any already captured SOs.
+    setQueueTrigger((count) => count + 1);
+  };
 
   const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
   const [sessionCount, setSessionCount] = useState(0);
@@ -313,7 +321,9 @@ const MaterialDispatchScreen: React.FC = () => {
         setDispatchId(id);
         focusSOInput();
       } else {
-        setErrorMessage(getApiErrorMessage(result.error) || "Failed to save.");
+        setErrorMessage(
+          getApiErrorMessage(result.error, result.status) || "Failed to save.",
+        );
         setShowError(true);
       }
     } catch {
@@ -343,7 +353,8 @@ const MaterialDispatchScreen: React.FC = () => {
         handleClear();
       } else {
         showToast(
-          getApiErrorMessage(result.error) || "Failed to delete dispatch",
+          getApiErrorMessage(result.error, result.status) ||
+            "Failed to delete dispatch",
           "error",
         );
       }
@@ -361,7 +372,7 @@ const MaterialDispatchScreen: React.FC = () => {
         setItems((prev) => prev.filter((it) => it.linkId !== linkId));
       } else {
         showToast(
-          getApiErrorMessage(result.error) || "Failed to delete SO",
+          getApiErrorMessage(result.error, result.status) || "Failed to delete SO",
           "error",
         );
       }
@@ -447,7 +458,8 @@ const MaterialDispatchScreen: React.FC = () => {
 
         if (!searchRes.ok) {
           showToast(
-            getApiErrorMessage(searchRes.error) || "SO not found",
+            getApiErrorMessage(searchRes.error, searchRes.status) ||
+              "SO not found",
             "error",
           );
           if (!isScan) clearAndFocusSO();
@@ -533,9 +545,17 @@ const MaterialDispatchScreen: React.FC = () => {
           setSessionCount((prev) => prev + 1);
         }
       } else {
-        if (!isScan) {
+        if (isScan && result.code === "PAYMENT_NOT_CLEARED") {
+          // Camera is a separate full-screen modal. Display the error there
+          // and pause both capture and queue processing until acknowledged.
+          scanPaymentErrorRef.current = true;
+          setScanPaymentError(result.error);
+          playErrorSound();
+          triggerVibration(400);
+        } else if (!isScan) {
           setErrorMessage(
-            getApiErrorMessage(result.error) || "Failed to link SO.",
+            getApiErrorMessage(result.error, result.status) ||
+              "Failed to link SO.",
           );
           setShowError(true);
           clearAndFocusSO();
@@ -560,7 +580,7 @@ const MaterialDispatchScreen: React.FC = () => {
   // Queue Processor
   useEffect(() => {
     const process = async () => {
-      if (processingRef.current) return;
+      if (processingRef.current || scanPaymentErrorRef.current) return;
       if (pendingScansRef.current.length === 0) return;
 
       processingRef.current = true;
@@ -605,6 +625,7 @@ const MaterialDispatchScreen: React.FC = () => {
   const [permission, requestPermission] = useCameraPermissions();
 
   const openScanner = async () => {
+    if (scanPaymentErrorRef.current) return;
     if (!dispatchId) {
       setErrorMessage("Save header first.");
       setShowError(true);
@@ -633,7 +654,7 @@ const MaterialDispatchScreen: React.FC = () => {
 
   const handleScanned = (result: BarcodeScanningResult) => {
     const value = (result?.data ?? "").trim();
-    if (!value) return;
+    if (!value || scanPaymentErrorRef.current) return;
 
     const now = Date.now();
     // Ignore the same barcode if scanned within 2 seconds to prevent rapid-fire errors/successes
@@ -1359,7 +1380,9 @@ const MaterialDispatchScreen: React.FC = () => {
       {/* ---------- SCANNER MODAL ---------- */}
       <Modal
         visible={scanVisible}
-        onRequestClose={closeScanner}
+        onRequestClose={
+          scanPaymentError ? acknowledgeScanPaymentError : closeScanner
+        }
         animationType="slide"
         presentationStyle="fullScreen"
         transparent={false}
@@ -1384,7 +1407,7 @@ const MaterialDispatchScreen: React.FC = () => {
                 "datamatrix",
               ],
             }}
-            onBarcodeScanned={handleScanned}
+            onBarcodeScanned={scanPaymentError ? undefined : handleScanned}
           />
 
           {/* Top Bar */}
@@ -1425,6 +1448,40 @@ const MaterialDispatchScreen: React.FC = () => {
                 sessionCount > 0 ? { borderColor: "#10B981" } : null,
               ]}
             />
+          </View>
+
+          {scanPaymentError && (
+            <View style={[StyleSheet.absoluteFillObject, styles.modalOverlay]}>
+              <View style={styles.errorModal}>
+                <Text style={styles.modalTitle}>{scanPaymentError}</Text>
+                <TouchableOpacity
+                  onPress={acknowledgeScanPaymentError}
+                  style={styles.modalButton}
+                >
+                  <Text style={styles.modalButtonText}>OK</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* A rejected scan may finish after the operator closes the camera. */}
+      <Modal
+        visible={!scanVisible && !!scanPaymentError}
+        transparent
+        animationType="fade"
+        onRequestClose={acknowledgeScanPaymentError}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.errorModal}>
+            <Text style={styles.modalTitle}>{scanPaymentError}</Text>
+            <TouchableOpacity
+              onPress={acknowledgeScanPaymentError}
+              style={styles.modalButton}
+            >
+              <Text style={styles.modalButtonText}>OK</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

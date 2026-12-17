@@ -67,6 +67,7 @@ export type ApiErr = {
   status: number;
   error: string;
   raw?: string;
+  code?: string;
 };
 
 export type ApiResult<T = any> = ApiOk<T> | ApiErr;
@@ -301,7 +302,9 @@ export async function linkSalesOrder(
 
     if (!res.ok) {
       const err = await parseErrorBody(res);
-      return { ok: false, status: res.status, error: err };
+      const body = await res.clone().json().catch(() => null);
+      const code = typeof body?.code === "string" ? body.code : undefined;
+      return { ok: false, status: res.status, error: err, code };
     }
 
     const data = await res.json();
